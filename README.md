@@ -1,148 +1,72 @@
 # Vajra⚡️ — Aha! Moment For Agents
 
-> **Context engineering at the speed of a thunderbolt.**
-
 Lightning doesn't search the whole sky. Neither should your agent.
 
-Vajra is a small, open **context layer** for workforce questions. It turns public job descriptions and synthetic employee profiles into a skills graph, then serves an agent **one cited path through that graph** instead of the whole haystack. Same model, same question — a fraction of the tokens, and every fact with its receipt.
+> **What is the smallest context that still gets the next turn right, and what kind of store would serve it?**
 
-> **Status:** proposal. Architecture is being finalised. Nothing here is production software; it's a playground to learn from, fork and improve.
+Every agent harness (Claude Code, Codex, Pi) spends the start of a task gathering context, then carries it turn after turn. Vajra measures how much of that context the next turn actually needs. Then it lets the answer, not a preference, decide whether a graph, SQL or anything else should store it.
 
----
+> **Status:** experiment. No code yet. Step 1 is next.
 
-## Why this exists
+## Why so simple
 
-Imagine joining a team as a context engineer and getting **one day** to understand context graphs and context layers for agents and humans. Vajra is the repo you'd want on that day: clone it, run it, poke at it, and come away clear — and curious.
+> "Context engineering is the delicate art and science of filling the context window with just the right information for the next step."
+> — Andrej Karpathy, June 2025
 
-Most "give the agent context" approaches dump raw documents into the context window and hope. Context fails in predictable ways when you do that: it gets poisoned, distracted, confused and contradictory. Vajra shows the alternative, end to end, small enough to read in an afternoon.
+> "Too much or too irrelevant and the LLM costs might go up and performance might come down."
+> — Andrej Karpathy, same post
 
-## The aha moment
+> "The first step to training a neural net is to not touch any neural net code at all and instead begin by thoroughly inspecting your data."
+> — Andrej Karpathy, [A Recipe for Training Neural Networks](https://karpathy.github.io/2019/04/25/recipe/)
 
-Same question. Same model. Two answers, side by side:
+> "Don't start off trying to design and build the perfect system. Instead, build and train a basic system quickly—perhaps in just a few days."
+> — Andrew Ng, *Machine Learning Yearning*, ch. 13
 
-| | Raw dump | Context served by Vajra |
+> "Possibly the most common error of a smart engineer is to optimise a thing that should not exist."
+> — Elon Musk, Starbase tour, 2021
+
+> Delete any part or process you can. If you do not end up adding back at least 10% of them, you didn't delete enough.
+> — Musk's algorithm, as told by Walter Isaacson in *Elon Musk* (2023)
+
+In Vajra terms: look at real transcripts before you design a store. Measure before you build. Delete context until the turn breaks.
+
+## The metric
+
+> **Context idiot index = tokens in context ÷ tokens in the minimal sufficient context**
+
+The *minimal sufficient context* for a turn is what's left after deleting everything that doesn't change the agent's next action. An index of 1 is perfect. Nobody measures this per turn today.
+
+## The data
+
+My own agent sessions: Claude Code transcripts in `~/.claude/projects/`. They're real and already on disk, and they **never leave this machine**. Everything derived from them goes in `local/`, which git ignores. See [ADR 0002](docs/adr/0002-use-my-own-agent-transcripts.md).
+
+## The steps
+
+Do them in order. A step is done when its number is in [Findings](#findings).
+
+| # | Step | How | Number it produces |
+|---|---|---|---|
+| 1 | **Measure the step-zero tax** | Parse transcripts. Count the tokens and tool calls spent exploring (reads, searches) before the first edit or answer. No model calls. | Median step-zero tokens per task |
+| 2 | **Delete until it breaks** | Take 20 turns that went right. Delete context chunks one at a time. After each deletion, ask a small model for the next action. Stop when it no longer matches. See [ADR 0003](docs/adr/0003-measure-minimal-context-by-deletion.md). | Context idiot index |
+| 3 | **Look at what survived** | By hand. Label each surviving chunk: recent state, keyword hit, chain of relations, similar past task. | The share of each label |
+| 4 | **Build only the store the survivors ask for** | Recent state → SQLite. Keyword hits → full-text search. Chains of relations → a graph (Relate). Similar past tasks → embeddings. Serve its context and compare it with the oracle at the same budget. | Index for each store |
+| 5 | **Wire the winner into a harness** | A hook or an MCP server. Automate last. | Tokens saved per task |
+
+## Rules
+
+- No store before step 3. The data picks the store.
+- Use the cheapest model that can predict the next action.
+- A loss is a finding. If the graph doesn't help, write that down.
+- Keep each step to an evening or a weekend. If a step needs a plan, it's too big.
+
+## Findings
+
+| Step | Result | Surprise |
 |---|---|---|
-| What the agent gets | All JDs and profiles | One struck path + evidence |
-| Tokens | tens of thousands | ≤ 1,008 |
-| Answer | confident, partly wrong | correct, every claim cited |
+| 1 | — | — |
 
-Underneath sits the **strike view**, so a human can see *why* those tokens were chosen.
-
-## The lightning model
-
-| Lightning | Context retrieval |
-|---|---|
-| Charge stored in the cloud | Knowledge stored in the graph |
-| Potential difference | The question's need |
-| Stepped leaders branching out | Cheap exploration of many graph paths |
-| Return stroke | The one path committed to the context window |
-| Repeat strokes | Cached, reinforced paths |
-
-Where the analogy breaks is the lesson: lightning takes the path of least resistance, which in a graph means **hub nodes** like "Communication" that connect to everything and say nothing. Vajra penalises hubs on purpose. Don't strike the tallest boring tree.
-
-A quick vocabulary, because it trips everyone up:
-
-- **Taxonomy:** a controlled vocabulary arranged as "is a kind of". It is acyclic, and a node can have more than one parent.
-- **Ontology:** the schema of typed relationships (person *has skill*, role *requires* skill, skill *supports* task). Think `CREATE TABLE`.
-- **Knowledge graph:** the actual data following that schema. Think the rows.
-
-## Scope
-
-**Vajra is a context layer, not an agent.**
-
-In scope:
-
-- ingesting public data into the stores
-- the skills graph and its evidence
-- strike retrieval with a hub penalty
-- a token-budgeted, cited **context package** that any client can request
-
-Out of scope:
-
-- agent loops, planners, prompt tuning
-- authentication, multi-tenancy, connectors to HR systems
-- any UI beyond the strike view
-- any proprietary or company data
-
-Claude Code (or Claude Cowork) is used only as the **demo client** that proves the layer works.
-
-## Data (public only)
-
-| Source | Used for | Licence |
-|---|---|---|
-| [ESCO](https://esco.ec.europa.eu/) | Skills taxonomy | Free reuse with attribution (European Commission) |
-| [O*NET](https://www.onetcenter.org/) | Tasks, occupations, alternate job titles | CC BY 4.0 |
-| Public job descriptions | 21 roles | Source URL kept with every JD |
-| Synthetic employees | 108 profiles | Generated, no real people |
-
-Every fact in Vajra points back to the document it came from. A project about provenance has to practise it.
-
-## Stack: three embedded stores, zero servers
-
-| Store | Role |
-|---|---|
-| **SQLite** | Master and transactional data: entities and an append-only evidence log |
-| **[Relate](https://relatedb.ai)** | The context graph, queried with Cypher (embedded, single file, Apache-2.0) |
-| **DuckDB** | The analytical lens: trends and aggregates over the same data |
-
-The point: a context layer is not one database. Master, contextual and analytical concerns each live where they fit.
-
-**Open architecture decisions** (next session):
-
-1. Write path: does data land in SQLite first and get projected into the graph, or go straight into the graph?
-2. Client contract: what does a client call, and what shape is the context package it gets back?
-
-## The numbers
-
-| | |
-|---|---|
-| Stores | 3 |
-| Public job descriptions | 21 |
-| Synthetic employees | 108 |
-| Gold workforce questions | 21 |
-| Pass bar | ≥ 18 of 21 correct |
-| Max hops per strike | 9 |
-| Context budget | ≤ 1,008 tokens |
-| Answers the hub penalty must flip | ≥ 3 |
-| Uncited claims allowed | 0 |
-| Fresh clone to running | < 3 minutes |
-
-## Goal (SMART)
-
-- **Specific:** Build a public context layer that loads 21 public JDs and 108 synthetic employees, mapped to ESCO skills and O*NET tasks, across 3 embedded stores. For any workforce question it serves a cited context package, demonstrated through Claude Code as the client.
-- **Measurable:** 18 or more of 21 gold questions answered correctly. 0 uncited claims. Context package of 1,008 tokens or less, compared against a raw-dump baseline in the same client. The hub penalty flips at least 3 answers. Clone to running in under 3 minutes.
-- **Action-biased:** Each stage of the repo delivers one aha of its own (see below).
-- **Reality-grounded:** Open data and embedded stores only. The only genuinely new ideas are the strike view and hub scoring; everything else is proven.
-- **Time-bound:** Built over one weekend, Saturday 9:00 to Sunday 18:00 IST. A newcomer should go from clone to "I get it" in one day or less.
-
-## Stages (each one is its own aha)
-
-1. **Land** — public JDs and synthetic profiles become entities and evidence in SQLite.
-2. **Connect** — the skills graph forms in Relate, mapped to ESCO and O*NET IDs.
-3. **Strike** — a question explores many branches, penalises hubs, and commits one path.
-4. **Serve** — raw dump vs. Vajra context package, side by side in the same client.
-5. **See trends** — DuckDB answers the aggregate questions a graph shouldn't.
-
-## Measuring tokens honestly
-
-Claude Code adds its own overhead to every request (system prompt, tool definitions, skills). So Vajra reports the **difference** between the two arms run through the identical client, not the raw totals.
-
-A small script also calls the API directly and reads the usage fields, so anyone can reproduce the numbers.
-
-## Example gold questions
-
-- Who among our 108 employees could move into a Data Engineer role, and what is each person missing?
-- Which skills do the most roles require, excluding generic hubs?
-- Which tasks in the Analyst roles depend on skills nobody currently has?
-
-*(Full set of 21 to be written with known answers before any retrieval code.)*
-
-## Inspiration
-
-- Andrej Karpathy's small, scoped concept projects, which turn one idea into something you can poke at.
-- The context engineering writing of Anthropic, Drew Breunig, Lance Martin and others.
-- Zep/Graphiti's work on temporal, provenance-carrying knowledge graphs.
+**Docs:** [decisions](docs/adr/README.md) · [glossary](docs/glossary.md) · [research](docs/research/01-are-context-graphs-worth-it.md)
 
 ## Licence
 
-To be decided (likely MIT or Apache-2.0). Data sources keep their own licences and attribution.
+To be decided (likely MIT or Apache-2.0).
