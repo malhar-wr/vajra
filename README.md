@@ -6,7 +6,7 @@ Lightning doesn't search the whole sky. Neither should your agent.
 
 Every agent harness (Claude Code, Codex, Pi) spends the start of a task gathering context, then carries it turn after turn. Vajra measures how much of that context the next turn actually needs. Then it lets the answer, not a preference, decide whether a graph, SQL or anything else should store it.
 
-> **Status:** experiment. No code yet. Step 1 is next.
+> **Status:** experiment. Step 1 done. Step 2 is next.
 
 ## Why so simple
 
@@ -46,10 +46,10 @@ Do them in order. A step is done when its number is in [Findings](#findings).
 
 | # | Step | How | Number it produces |
 |---|---|---|---|
-| 1 | **Measure the step-zero tax** | Parse transcripts. Count the tokens and tool calls spent exploring (reads, searches) before the first edit or answer. No model calls. | Median step-zero tokens per task |
+| 1 | **Measure the step-zero tax** | `python3 steps/step1_step_zero_tax.py`. Parse transcripts. Count the tokens and tool calls spent exploring (reads, searches) before the first edit or answer. No model calls. | Median step-zero tokens per task |
 | 2 | **Delete until it breaks** | Take 20 turns that went right. Delete context chunks one at a time. After each deletion, ask a small model for the next action. Stop when it no longer matches. See [ADR 0003](docs/adr/0003-measure-minimal-context-by-deletion.md). | Context idiot index |
-| 3 | **Look at what survived** | By hand. Label each surviving chunk: recent state, keyword hit, chain of relations, similar past task. | The share of each label |
-| 4 | **Build only the store the survivors ask for** | Recent state → SQLite. Keyword hits → full-text search. Chains of relations → a graph (Relate). Similar past tasks → embeddings. Serve its context and compare it with the oracle at the same budget. | Index for each store |
+| 3 | **Look at what survived** | By hand. Label each surviving chunk with one of the [9 types of context](docs/research/02-types-of-context.md#types-of-context). | The share of each type |
+| 4 | **Build only the store the survivors ask for** | Take the types that survive most. Build their store from the [memory table](docs/research/02-types-of-context.md#types-of-memory): for example, a graph (Relate) only if relational context dominates. Serve its context and compare it with the oracle at the same budget. | Index for each store |
 | 5 | **Wire the winner into a harness** | A hook or an MCP server. Automate last. | Tokens saved per task |
 
 ## Rules
@@ -63,9 +63,9 @@ Do them in order. A step is done when its number is in [Findings](#findings).
 
 | Step | Result | Surprise |
 |---|---|---|
-| 1 | — | — |
+| 1 | 193 tasks in 26 sessions. Before the first action, the median task makes 0–1 exploring calls (3–4 at p90) and adds about 1k tokens (12k at p90). That is 2% of the context. The median context at the first action is about 170k tokens: about 52k harness overhead and about 117k earlier conversation. | Step zero adds few tokens but costs many: each exploring call sends the whole context again. That is about 150k input tokens per task at the median, mostly cache reads. The bulk of the context is earlier conversation, not exploration. |
 
-**Docs:** [decisions](docs/adr/README.md) · [glossary](docs/glossary.md) · [research](docs/research/01-are-context-graphs-worth-it.md)
+**Docs:** [decisions](docs/adr/README.md) · [glossary](docs/glossary.md) · research: [are context graphs worth it?](docs/research/01-are-context-graphs-worth-it.md) · [types of context](docs/research/02-types-of-context.md)
 
 ## Licence
 
